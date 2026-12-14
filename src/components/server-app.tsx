@@ -115,7 +115,6 @@ function publicStoreLink(): string {
   if (typeof window === "undefined") return "";
   const host = window.location.hostname;
   if (host === "localhost" || host.endsWith(".local") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return "";
-  if (!host.endsWith(".grok.me")) return "";
   return `${window.location.origin}/`;
 }
 
