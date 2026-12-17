@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { GROK_PROVIDERS, authEnabled, authClient, signIn } from "@/lib/auth/client";
+import { authEnabled, authClient } from "@/lib/auth/client";
 
 export const Route = createFileRoute("/login")({ component: Login });
 
@@ -41,34 +41,19 @@ function Login() {
   }
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-bg px-5 text-fg">
+    <main className="grid flex-1 place-items-center bg-bg px-5 py-10 text-fg">
       <div className="w-full max-w-sm space-y-6">
         <div>
           <h1 className="font-display text-3xl font-medium tracking-tight">Asaph Server</h1>
-          <p className="mt-1 text-sm text-muted">Sign in to manage files and notes.</p>
+          <p className="mt-1 text-sm text-muted">
+            {mode === "signup"
+              ? "Create an account to manage files and notes."
+              : "Sign in to manage files and notes."}
+          </p>
         </div>
 
         {authEnabled ? (
           <>
-            <div className="space-y-2">
-              {GROK_PROVIDERS.map((p) => (
-                <button
-                  key={p.providerId}
-                  type="button"
-                  onClick={() => signIn(p.providerId, { callbackURL: "/" })}
-                  className="press flex h-11 w-full items-center justify-center rounded-lg border border-line bg-surface text-sm font-medium text-fg"
-                >
-                  Continue with {p.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="relative flex items-center gap-3">
-              <div className="h-px flex-1 bg-line" />
-              <span className="text-xs text-faint">or email</span>
-              <div className="h-px flex-1 bg-line" />
-            </div>
-
             <form onSubmit={onEmailSubmit} className="space-y-3">
               {mode === "signup" && (
                 <label className="block">
@@ -113,7 +98,7 @@ function Login() {
               <button
                 type="submit"
                 disabled={busy}
-                className="press h-11 w-full rounded-lg bg-accent text-sm font-medium text-white disabled:opacity-60"
+                className="press h-11 w-full rounded-lg bg-accent text-sm font-medium text-accent-fg disabled:opacity-60"
               >
                 {busy ? "Please wait…" : mode === "signup" ? "Create account" : "Sign in"}
               </button>
@@ -123,14 +108,28 @@ function Login() {
               {mode === "signin" ? (
                 <>
                   No account?{" "}
-                  <button type="button" className="font-medium text-fg underline" onClick={() => setMode("signup")}>
+                  <button
+                    type="button"
+                    className="font-medium text-fg underline"
+                    onClick={() => {
+                      setError(null);
+                      setMode("signup");
+                    }}
+                  >
                     Sign up
                   </button>
                 </>
               ) : (
                 <>
                   Already have an account?{" "}
-                  <button type="button" className="font-medium text-fg underline" onClick={() => setMode("signin")}>
+                  <button
+                    type="button"
+                    className="font-medium text-fg underline"
+                    onClick={() => {
+                      setError(null);
+                      setMode("signin");
+                    }}
+                  >
                     Sign in
                   </button>
                 </>

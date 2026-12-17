@@ -1,6 +1,5 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { AuthProvider } from "@/lib/auth/provider";
-import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import appCss from "../styles.css?url";
 
 const APP_NAME = "Asaph Server";
@@ -25,8 +24,6 @@ export const Route = createRootRoute({
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       { rel: "stylesheet", href: FONTS },
       { rel: "stylesheet", href: appCss },
-      { rel: "manifest", href: "/__grok/manifest.webmanifest" },
-      { rel: "apple-touch-icon", href: "/__grok/icon-180.png" },
     ],
   }),
   component: () => (
@@ -34,11 +31,15 @@ export const Route = createRootRoute({
       <head>
         <HeadContent />
       </head>
-      <body>
-        <PreviewHostBridge />
+      <body className="flex min-h-dvh flex-col bg-bg text-fg">
         <AuthProvider>
-          <Outlet />
+          <div className="flex flex-1 flex-col">
+            <Outlet />
+          </div>
         </AuthProvider>
+        <footer className="border-t border-line/60 px-5 py-4 text-center text-xs text-faint">
+          © 2026 Asaph Server
+        </footer>
         <Scripts />
       </body>
     </html>
