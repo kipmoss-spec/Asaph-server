@@ -18,7 +18,7 @@ export type LogLine = {
   text: string;
 };
 
-const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_BYTES = 500 * 1024 * 1024;
 const MAX_LOG = 100;
 
 function memoryStorage(): StateStorage {
@@ -41,7 +41,7 @@ function welcome(now: number): Note {
   return {
     id: crypto.randomUUID(),
     title: "Read me",
-    body: "This is your Asaph server. Files and notes stay on this device. Drop files in Files, or open Log and type help.",
+    body: "This is your Asaph server. Files live in the cloud; notes stay on this device. Drop files in Files, or open Log and type help.",
     updatedAt: now,
   };
 }

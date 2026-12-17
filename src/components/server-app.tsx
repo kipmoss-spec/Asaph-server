@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { Download, Trash2, Upload } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, Copy, Download, Link2, Trash2, Upload } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { UserButton } from "@/lib/auth/gates";
 import {
   formatBytes,
   formatClock,
@@ -9,7 +10,6 @@ import {
   type LogLine,
   type Note,
 } from "@/lib/server-store";
-import type { VaultRecord } from "@/lib/vault";
 
 type View = "status" | "files" | "notes" | "log";
 
@@ -19,6 +19,22 @@ const VIEWS: { id: View; label: string }[] = [
   { id: "notes", label: "Notes" },
   { id: "log", label: "Log" },
 ];
+
+const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
+const DEVELOPER_NAME = "Gitz Note";
+
+type CloudApp = {
+  id: string;
+  name: string;
+  version: string;
+  size: string;
+  downloadUrl: string;
+  apkName: string;
+  whatsNew: string;
+  tagline: string;
+  description: string;
+  developer: string;
+};
 
 export function ServerApp() {
   const [view, setView] = useState<View>("status");
@@ -43,7 +59,7 @@ export function ServerApp() {
               id: crypto.randomUUID(),
               at: Date.now(),
               level: "warn",
-              text: "Vault could not be opened.",
+              text: "Local vault could not be opened (cloud files still work).",
             },
           ],
         }));
@@ -65,10 +81,13 @@ export function ServerApp() {
             {online ? "Local & Live setup working." : "Local only. The live link is down."}
           </p>
         </div>
-        <p className="mt-2 inline-flex h-8 items-center gap-2 rounded-sm border border-line bg-surface px-3 text-xs font-medium text-fg">
-          <span className={cn("size-1.5 rounded-full bg-ok", online && "live-dot")} aria-hidden />
-          {online ? "Live" : "Local"}
-        </p>
+        <div className="flex flex-col items-end gap-2">
+          <p className="inline-flex h-8 items-center gap-2 rounded-sm border border-line bg-surface px-3 text-xs font-medium text-fg">
+            <span className={cn("size-1.5 rounded-full bg-ok", online && "live-dot")} aria-hidden />
+            {online ? "Live" : "Local"}
+          </p>
+          <UserButton />
+        </div>
       </header>
 
       <div className="mt-6 grid grid-cols-4 border-b border-line" role="tablist" aria-label="Server">
@@ -107,15 +126,10 @@ export function ServerApp() {
 }
 
 function publicStoreLink(): string {
-  const published = String(import.meta.env.VITE_PUBLIC_HOSTNAME ?? "")
-    .trim()
-    .replace(/^https?:\/\//, "")
-    .replace(/\/$/, "");
-  if (published.includes(".")) return `https://${published}/`;
+  const published = String(import.meta.env.VITE_PUBLIC_HOSTNAME ?? "").trim();
+  if (published) return `https://${published}`;
   if (typeof window === "undefined") return "";
-  const host = window.location.hostname;
-  if (host === "localhost" || host.endsWith(".local") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return "";
-  return `${window.location.origin}/`;
+  return window.location.origin;
 }
 
 function ServerLink() {
@@ -131,239 +145,396 @@ function ServerLink() {
     try {
       await navigator.clipboard.writeText(href);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      window.setTimeout(() => setCopied(false), 1500);
     } catch {
-      setCopied(false);
+      /* ignore */
     }
   }
 
+  if (!href) return null;
   return (
-    <div className="rounded-lg border border-line bg-surface p-4">
-      <h2 className="text-sm font-medium text-fg">Server link</h2>
-      <p className="mt-1 text-xs text-faint">
-        {href
-          ? "Paste this into your app store."
-          : "Publish this app. The public link for your app store will show here."}
-      </p>
-      <input
-        readOnly
-        value={href}
-        placeholder="Publish to get the public link"
-        aria-label="Server link"
-        className="mt-3 h-11 w-full rounded-sm border border-line bg-subtle px-3 font-mono text-sm text-fg"
-      />
-      <button
-        type="button"
-        className="press mt-3 h-11 rounded-sm bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-40"
-        onClick={() => void copy()}
-        disabled={!href}
-      >
-        {copied ? "Copied" : "Copy link"}
-      </button>
-    </div>
+    <button
+      type="button"
+      onClick={() => void copy()}
+      className="press mt-3 inline-flex items-center gap-2 rounded-sm border border-line bg-surface px-3 py-2 text-xs text-fg"
+    >
+      {copied ? <Check className="size-3.5 text-ok" /> : <Link2 className="size-3.5" />}
+      {copied ? "Copied link" : href.replace(/^https?:\/\//, "")}
+    </button>
   );
 }
 
 function Status() {
   const bootedAt = useServer((state) => state.bootedAt);
-  const files = useServer((state) => state.files);
   const notes = useServer((state) => state.notes);
   const logs = useServer((state) => state.logs);
   const online = useServer((state) => state.online);
   const [now, setNow] = useState(0);
   const [cores, setCores] = useState(0);
-  const [quota, setQuota] = useState<string | null>(null);
-  const mounted = now > 0;
+  const [appCount, setAppCount] = useState<number | null>(null);
 
   useEffect(() => {
     const tick = () => setNow(Date.now());
     tick();
-    setCores(navigator.hardwareConcurrency || 0);
     const id = window.setInterval(tick, 1000);
+    setCores(navigator.hardwareConcurrency || 0);
+    void fetch("/api/apps")
+      .then((r) => r.json())
+      .then((data) => setAppCount(Array.isArray(data?.apps) ? data.apps.length : 0))
+      .catch(() => setAppCount(null));
     return () => window.clearInterval(id);
   }, []);
 
-  useEffect(() => {
-    let live = true;
-    void navigator.storage?.estimate().then((estimate) => {
-      if (!live || estimate.quota == null) return;
-      setQuota(`${formatBytes(estimate.usage ?? 0)} of ${formatBytes(estimate.quota)}`);
-    });
-    return () => {
-      live = false;
-    };
-  }, [files.length]);
-
-  const used = files.reduce((sum, file) => sum + file.size, 0);
   const recent = [...logs].reverse().slice(0, 4);
 
   return (
-      <section className="space-y-4">
-      <ServerLink />
-      <p className="font-mono text-xs tabular-nums text-faint">
-        {mounted ? formatClock(now) : "--:--"}
-        {mounted && cores ? ` · ${cores} cores` : ""}
-        {` · ${online ? "live" : "local only"}`}
-      </p>
-      <dl className="grid grid-cols-2 gap-3">
-        <Stat label="Uptime" value={mounted && bootedAt ? formatDuration(now - bootedAt) : "—"} />
-        <Stat label="Files" value={String(files.length)} />
+    <section className="space-y-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Stat label="Uptime" value={now && bootedAt ? formatDuration(now - bootedAt) : "—"} />
+        <Stat label="Cloud apps" value={appCount === null ? "…" : String(appCount)} />
         <Stat label="Notes" value={String(notes.length)} />
-        <Stat label="Vault" value={formatBytes(used)} />
-      </dl>
-      {quota ? <p className="text-xs text-faint">Device storage {quota}.</p> : null}
-      <div className="rounded-lg border border-line bg-surface p-4">
-        <h2 className="text-sm font-medium text-fg">Recent</h2>
-        <ul className="mt-3 space-y-2">
-          {recent.map((line) => (
-            <li key={line.id} className="flex gap-3 text-sm">
-              <span className="font-mono text-xs tabular-nums text-faint">
-                {mounted ? formatClock(line.at) : "--:--"}
-              </span>
-              <span className={lineClass(line)}>{line.text}</span>
-            </li>
-          ))}
-        </ul>
+        <Stat label="Cores" value={cores ? String(cores) : "—"} />
       </div>
+
+      <div className="rounded-lg border border-line bg-surface p-4">
+        <p className="text-sm font-medium text-fg">Public API</p>
+        <p className="mt-1 text-xs text-muted">
+          {online
+            ? "GET /api/apps is open for your app store. Dashboard requires sign-in."
+            : "Offline — cloud catalog may still be reachable."}
+        </p>
+        <ServerLink />
+      </div>
+
+      {recent.length > 0 && (
+        <div>
+          <p className="text-xs font-medium text-faint">Recent log</p>
+          <ul className="mt-2 space-y-1 font-mono text-xs">
+            {recent.map((line) => (
+              <li key={line.id} className="flex gap-2 text-muted">
+                <span className="tabular-nums text-faint">{formatClock(line.at)}</span>
+                <span className="min-w-0 truncate">{line.text}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-line bg-surface px-4 py-3">
-      <dt className="text-xs font-medium text-faint">{label}</dt>
-      <dd className="mt-1 font-mono text-lg tabular-nums text-fg">{value}</dd>
+    <div className="rounded-lg border border-line bg-surface px-3 py-3">
+      <p className="text-xs text-faint">{label}</p>
+      <p className="mt-1 text-lg font-medium tabular-nums text-fg">{value}</p>
     </div>
   );
 }
 
 function Files() {
-  const files = useServer((state) => state.files);
-  const addUploads = useServer((state) => state.addUploads);
-  const [over, setOver] = useState(false);
-  const [pending, setPending] = useState<string | null>(null);
+  const [apps, setApps] = useState<CloudApp[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [version, setVersion] = useState("1.0.0");
+  const [whatsNew, setWhatsNew] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  const take = (list: FileList | null) => {
-    if (!list || list.length === 0) return;
-    void addUploads(Array.from(list));
-  };
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/apps");
+      const data = await res.json();
+      const list = Array.isArray(data?.apps) ? data.apps : [];
+      setApps(
+        list.map((a: Record<string, unknown>) => ({
+          id: String(a.id),
+          name: String(a.name),
+          version: String(a.version ?? "1.0.0"),
+          size: String(a.size ?? ""),
+          downloadUrl: String(a.downloadUrl ?? a.download_url ?? ""),
+          apkName: String(a.apkName ?? a.apk_name ?? ""),
+          whatsNew: String(a.whatsNew ?? a.whats_new ?? ""),
+          tagline: String(a.tagline ?? ""),
+          description: String(a.description ?? ""),
+          developer: String(a.developer ?? DEVELOPER_NAME),
+        })),
+      );
+    } catch {
+      setError("Could not load cloud apps.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  async function publish() {
+    if (!name.trim()) {
+      setError("App name is required.");
+      return;
+    }
+    if (!file) {
+      setError("Choose an APK (or any file) to upload.");
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setError(`File is too large. Max is ${formatBytes(MAX_UPLOAD_BYTES)}.`);
+      return;
+    }
+
+    setBusy(true);
+    setError(null);
+    setProgress("Requesting upload slot…");
+
+    try {
+      const slotRes = await fetch("/api/upload-url", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          filename: file.name,
+          contentType: file.type || "application/vnd.android.package-archive",
+        }),
+      });
+      const slot = await slotRes.json();
+      if (!slotRes.ok || !slot.signedUrl) {
+        throw new Error(slot.error || "Could not get upload URL");
+      }
+
+      setProgress(`Uploading ${formatBytes(file.size)}…`);
+      const putRes = await fetch(slot.signedUrl, {
+        method: "PUT",
+        headers: {
+          "content-type": file.type || "application/octet-stream",
+        },
+        body: file,
+      });
+      if (!putRes.ok) {
+        throw new Error(`Upload failed (${putRes.status})`);
+      }
+
+      const publicUrl = String(slot.publicUrl);
+      const sizeLabel = formatBytes(file.size);
+
+      setProgress("Saving catalog entry…");
+      const entry = {
+        name: name.trim(),
+        version: version.trim() || "1.0.0",
+        whatsNew: whatsNew.trim(),
+        description: whatsNew.trim() || name.trim(),
+        tagline: whatsNew.trim().slice(0, 120) || name.trim(),
+        size: sizeLabel,
+        downloadUrl: publicUrl,
+        apkName: file.name,
+        developer: DEVELOPER_NAME,
+        category: "Utilities",
+        price: "Free",
+      };
+
+      const saveRes = await fetch("/api/apps", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(entry),
+      });
+      const saved = await saveRes.json();
+      if (!saveRes.ok) {
+        throw new Error(saved.error || "Could not save app entry");
+      }
+
+      setName("");
+      setVersion("1.0.0");
+      setWhatsNew("");
+      setFile(null);
+      if (inputRef.current) inputRef.current.value = "";
+      setProgress(null);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Publish failed");
+      setProgress(null);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
-    <section className="space-y-4">
-      <label
-        className={cn(
-          "flex min-h-28 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed bg-surface px-4 py-6 text-center",
-          over ? "border-accent" : "border-line",
+    <section className="space-y-6">
+      <div className="rounded-lg border border-line bg-surface p-4 space-y-3">
+        <p className="text-sm font-medium text-fg">Publish to cloud</p>
+        <p className="text-xs text-muted">
+          Files go to Supabase Storage (bucket <code className="text-fg">asaph-apks</code>).
+          Developer: <span className="text-fg">{DEVELOPER_NAME}</span>. Limit{" "}
+          {formatBytes(MAX_UPLOAD_BYTES)}.
+        </p>
+
+        <label className="block">
+          <span className="text-xs font-medium text-faint">App name</span>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="My App"
+            className="mt-1 h-11 w-full rounded-sm border border-line bg-subtle px-3 text-sm text-fg"
+          />
+        </label>
+
+        <label className="block">
+          <span className="text-xs font-medium text-faint">Version</span>
+          <input
+            value={version}
+            onChange={(e) => setVersion(e.target.value)}
+            placeholder="1.0.0"
+            className="mt-1 h-11 w-full rounded-sm border border-line bg-subtle px-3 text-sm text-fg"
+          />
+        </label>
+
+        <label className="block">
+          <span className="text-xs font-medium text-faint">Release notes</span>
+          <textarea
+            value={whatsNew}
+            onChange={(e) => setWhatsNew(e.target.value)}
+            rows={3}
+            placeholder="What’s new in this build…"
+            className="mt-1 w-full rounded-sm border border-line bg-subtle px-3 py-2 text-sm text-fg"
+          />
+        </label>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".apk,application/vnd.android.package-archive,*/*"
+            className="text-sm text-muted file:mr-3 file:rounded-sm file:border-0 file:bg-subtle file:px-3 file:py-2 file:text-sm file:font-medium file:text-fg"
+            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          />
+          {file && (
+            <span className="text-xs text-muted">
+              {file.name} · {formatBytes(file.size)}
+            </span>
+          )}
+        </div>
+
+        {error && <p className="text-sm text-warn">{error}</p>}
+        {progress && <p className="text-sm text-muted">{progress}</p>}
+
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void publish()}
+          className="press inline-flex h-11 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-white disabled:opacity-60"
+        >
+          <Upload className="size-4" />
+          {busy ? "Publishing…" : "Publish"}
+        </button>
+      </div>
+
+      <div>
+        <p className="text-sm font-medium text-fg">Cloud catalog</p>
+        {loading ? (
+          <p className="mt-3 text-sm text-muted">Loading…</p>
+        ) : apps.length === 0 ? (
+          <p className="mt-3 text-sm text-muted">No apps published yet.</p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {apps.map((app) => (
+              <CloudAppRow key={app.id} app={app} onChanged={() => void refresh()} />
+            ))}
+          </ul>
         )}
-        onDragOver={(event) => {
-          event.preventDefault();
-          setOver(true);
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(event) => {
-          event.preventDefault();
-          setOver(false);
-          take(event.dataTransfer.files);
-        }}
-      >
-        <Upload className="size-5 text-muted" aria-hidden />
-        <span className="mt-2 text-sm font-medium text-fg">Add files</span>
-        <span className="mt-1 text-xs text-faint">They stay on this device. 20 MB each.</span>
-        <input
-          type="file"
-          multiple
-          className="sr-only"
-          onChange={(event) => {
-            take(event.target.files);
-            event.target.value = "";
-          }}
-        />
-      </label>
-      {files.length === 0 ? (
-        <p className="text-sm text-muted">Nothing stored yet. Add a photo, a note export, or anything you want kept here.</p>
-      ) : (
-        <ul className="rounded-lg border border-line bg-surface">
-          {files.map((file) => (
-            <FileRow
-              key={file.id}
-              file={file}
-              pending={pending === file.id}
-              onAsk={() => setPending(file.id)}
-              onCancel={() => setPending(null)}
-            />
-          ))}
-        </ul>
-      )}
+      </div>
     </section>
   );
 }
 
-function FileRow({
-  file,
-  pending,
-  onAsk,
-  onCancel,
-}: {
-  file: VaultRecord;
-  pending: boolean;
-  onAsk: () => void;
-  onCancel: () => void;
-}) {
-  const removeFile = useServer((state) => state.removeFile);
-  const [url, setUrl] = useState<string | null>(null);
-  const image = file.type.startsWith("image/");
+function CloudAppRow({ app, onChanged }: { app: CloudApp; onChanged: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const [confirm, setConfirm] = useState(false);
 
-  useEffect(() => {
-    if (!image) return;
-    const next = URL.createObjectURL(file.blob);
-    setUrl(next);
-    return () => URL.revokeObjectURL(next);
-  }, [file, image]);
-
-  const download = () => {
-    const href = URL.createObjectURL(file.blob);
-    const link = document.createElement("a");
-    link.href = href;
-    link.download = file.name;
-    link.click();
-    URL.revokeObjectURL(href);
-  };
+  async function copyUrl() {
+    if (!app.downloadUrl) return;
+    try {
+      await navigator.clipboard.writeText(app.downloadUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* ignore */
+    }
+  }
 
   return (
-    <li className="flex items-center gap-3 border-b border-line px-3 py-2 last:border-b-0">
-      {url ? (
-        <img src={url} alt="" className="size-11 rounded-sm object-cover" />
-      ) : (
-        <span className="grid size-11 place-items-center rounded-sm bg-subtle font-mono text-xs text-faint">
-          {file.name.split(".").pop()?.slice(0, 4) || "file"}
-        </span>
-      )}
+    <li className="flex items-start gap-3 rounded-lg border border-line bg-surface p-3">
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm text-fg">{file.name}</p>
-        <p className="font-mono text-xs tabular-nums text-faint">
-          {formatBytes(file.size)} · {formatClock(file.addedAt)}
+        <p className="truncate text-sm font-medium text-fg">
+          {app.name}{" "}
+          <span className="font-normal text-faint">v{app.version}</span>
         </p>
+        <p className="mt-0.5 text-xs text-muted">
+          {app.developer} · {app.size || "—"}
+          {app.apkName ? ` · ${app.apkName}` : ""}
+        </p>
+        {app.whatsNew ? (
+          <p className="mt-1 line-clamp-2 text-xs text-faint">{app.whatsNew}</p>
+        ) : null}
       </div>
-      <button type="button" className="press grid size-11 place-items-center text-muted" aria-label={`Download ${file.name}`} onClick={download}>
-        <Download className="size-4" />
-      </button>
-      {pending ? (
+      <div className="flex shrink-0 items-center gap-1">
         <button
           type="button"
-          className="press h-11 rounded-sm px-2 text-xs font-medium text-warn"
-          onClick={() => {
-            void removeFile(file.id);
-            onCancel();
-          }}
+          className="press grid size-10 place-items-center text-muted"
+          aria-label="Copy download URL"
+          onClick={() => void copyUrl()}
+          title="Copy download URL"
         >
-          Confirm
+          {copied ? <Check className="size-4 text-ok" /> : <Copy className="size-4" />}
         </button>
-      ) : (
-        <button type="button" className="press grid size-11 place-items-center text-muted" aria-label={`Remove ${file.name}`} onClick={onAsk}>
-          <Trash2 className="size-4" />
-        </button>
-      )}
+        {app.downloadUrl ? (
+          <a
+            href={app.downloadUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="press grid size-10 place-items-center text-muted"
+            aria-label={`Download ${app.name}`}
+          >
+            <Download className="size-4" />
+          </a>
+        ) : null}
+        {confirm ? (
+          <button
+            type="button"
+            className="press h-10 rounded-sm bg-warn/15 px-2 text-xs font-medium text-warn"
+            onClick={() => {
+              void (async () => {
+                try {
+                  await fetch("/api/apps", {
+                    method: "DELETE",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({ id: app.id }),
+                  });
+                } catch {
+                  /* ignore */
+                }
+                setConfirm(false);
+                onChanged();
+              })();
+            }}
+          >
+            Confirm
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="press grid size-10 place-items-center text-muted"
+            aria-label={`Remove ${app.name}`}
+            onClick={() => setConfirm(true)}
+          >
+            <Trash2 className="size-4" />
+          </button>
+        )}
+      </div>
     </li>
   );
 }
@@ -385,16 +556,7 @@ function Notes() {
 
   return (
     <section className="space-y-4">
-      <form
-        className="space-y-3 rounded-lg border border-line bg-surface p-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!draft.title.trim() && !draft.body.trim()) return;
-          saveNote(draft);
-          setDraft({ title: "", body: "" });
-          setConfirm(false);
-        }}
-      >
+      <div className="rounded-lg border border-line bg-surface p-4 space-y-3">
         <label className="block">
           <span className="text-xs font-medium text-faint">Title</span>
           <input
@@ -409,47 +571,48 @@ function Notes() {
           <textarea
             value={draft.body}
             onChange={(event) => setDraft((current) => ({ ...current, body: event.target.value }))}
-            rows={5}
-            placeholder="Stays on this device."
-            className="mt-1 w-full resize-y rounded-sm border border-line bg-subtle px-3 py-3 text-sm text-fg placeholder:text-faint"
+            rows={4}
+            placeholder="Write something…"
+            className="mt-1 w-full rounded-sm border border-line bg-subtle px-3 py-2 text-sm text-fg placeholder:text-faint"
           />
         </label>
         <div className="flex flex-wrap gap-2">
-          <button type="submit" className="press h-11 rounded-sm bg-accent px-4 text-sm font-medium text-accent-fg">
-            Save note
-          </button>
           <button
             type="button"
-            className="press h-11 rounded-sm border border-line px-4 text-sm font-medium text-fg"
+            className="press h-10 rounded-sm bg-accent px-4 text-sm font-medium text-white"
             onClick={() => {
+              void saveNote(draft.title, draft.body, draft.id);
               setDraft({ title: "", body: "" });
               setConfirm(false);
             }}
           >
-            New
+            Save
           </button>
-          {draft.id ? (
-            <button
-              type="button"
-              className={cn(
-                "press h-11 rounded-sm px-3 text-sm font-medium",
-                confirm ? "text-warn" : "text-muted",
-              )}
-              onClick={() => {
-                if (!confirm) {
-                  setConfirm(true);
-                  return;
-                }
-                deleteNote(draft.id!);
-                setDraft({ title: "", body: "" });
-                setConfirm(false);
-              }}
-            >
-              {confirm ? "Confirm delete" : "Delete"}
-            </button>
-          ) : null}
+          {draft.id &&
+            (confirm ? (
+              <button
+                type="button"
+                className="press h-10 rounded-sm border border-warn px-4 text-sm font-medium text-warn"
+                onClick={() => {
+                  void deleteNote(draft.id!);
+                  setDraft({ title: "", body: "" });
+                  setConfirm(false);
+                }}
+              >
+                Confirm delete
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="press h-10 rounded-sm border border-line px-4 text-sm text-muted"
+                onClick={() => setConfirm(true)}
+              >
+                Delete
+              </button>
+            ))}
         </div>
-      </form>
+      </div>
+
       {notes.length === 0 ? (
         <p className="text-sm text-muted">No notes yet.</p>
       ) : (
@@ -460,7 +623,7 @@ function Notes() {
                 type="button"
                 onClick={() => load(note)}
                 className={cn(
-                  "w-full rounded-lg border px-4 py-3 text-left",
+                  "w-full rounded-lg border px-3 py-3 text-left",
                   draft.id === note.id ? "border-accent bg-surface" : "border-line bg-surface",
                 )}
               >

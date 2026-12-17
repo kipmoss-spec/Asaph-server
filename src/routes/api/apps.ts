@@ -27,7 +27,7 @@ const CORS_HEADERS = {
   "content-type": "application/json",
   "cache-control": "no-store",
   "access-control-allow-origin": "*",
-  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
   "access-control-allow-headers": "Content-Type",
 };
 
@@ -37,7 +37,7 @@ function mapRow(row: Record<string, unknown>): AppRecord {
   return {
     id: String(row.id),
     name: String(row.name),
-    developer: String(row.developer ?? "Unknown Dev"),
+    developer: String(row.developer ?? "Gitz Note"),
     category: String(row.category ?? "Utilities"),
     price: String(row.price ?? "Free"),
     version: String(row.version ?? "1.0.0"),
@@ -104,7 +104,7 @@ export const Route = createFileRoute("/api/apps")({
             body.id ||
             `${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now()}`,
           name: cleanName,
-          developer: String(body.developer || "Unknown Dev").trim(),
+          developer: String(body.developer || "Gitz Note").trim(),
           category: String(body.category || "Utilities"),
           price: String(body.price || "Free"),
           version: String(body.version || "1.0.0"),
@@ -166,6 +166,36 @@ export const Route = createFileRoute("/api/apps")({
           JSON.stringify({ ok: true, app: entry }),
           { status: 201, headers: CORS_HEADERS },
         );
+      },
+
+      DELETE: async ({ request }) => {
+        let id = "";
+        try {
+          const body = (await request.json()) as { id?: string };
+          id = String(body?.id || "").trim();
+        } catch {
+          return new Response(JSON.stringify({ error: "Invalid JSON" }), {
+            status: 400,
+            headers: CORS_HEADERS,
+          });
+        }
+        if (!id) {
+          return new Response(JSON.stringify({ error: "id required" }), {
+            status: 400,
+            headers: CORS_HEADERS,
+          });
+        }
+        try {
+          const sql = await getSql();
+          await sql`DELETE FROM kem_apps WHERE id = ${id}`;
+        } catch {
+          const idx = memoryApps.findIndex((a) => a.id === id);
+          if (idx >= 0) memoryApps.splice(idx, 1);
+        }
+        return new Response(JSON.stringify({ ok: true, id }), {
+          status: 200,
+          headers: CORS_HEADERS,
+        });
       },
     },
   },

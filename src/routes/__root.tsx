@@ -15,7 +15,7 @@ export const Route = createRootRoute({
       { title: APP_NAME },
       {
         name: "description",
-        content: "Asaph Server keeps files and notes on this device, local and live.",
+        content: "Asaph Server — cloud APK hosting by Gitz Note.",
       },
       { name: "theme-color", content: "#0b1c33" },
     ],

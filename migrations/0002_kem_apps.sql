@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS kem_apps (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  developer TEXT NOT NULL DEFAULT 'Gitz Note',
+  category TEXT NOT NULL DEFAULT 'Utilities',
+  price TEXT NOT NULL DEFAULT 'Free',
+  version TEXT NOT NULL DEFAULT '1.0.0',
+  size TEXT NOT NULL DEFAULT '25 MB',
+  rating REAL NOT NULL DEFAULT 5.0,
+  rating_count INTEGER NOT NULL DEFAULT 1,
+  downloads INTEGER NOT NULL DEFAULT 0,
+  icon_src TEXT NOT NULL DEFAULT '',
+  download_url TEXT NOT NULL DEFAULT '',
+  apk_name TEXT NOT NULL DEFAULT '',
+  screenshots JSONB NOT NULL DEFAULT '[]'::jsonb,
+  tagline TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  whats_new TEXT NOT NULL DEFAULT '',
+  tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+  reviews JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
