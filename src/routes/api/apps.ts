@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getSql } from "../../lib/db";
+import { BUCKET, removeObject } from "../../lib/supabase.server";
 
 interface AppRecord {
   id: string;
@@ -28,10 +29,17 @@ const CORS_HEADERS = {
   "cache-control": "no-store",
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-  "access-control-allow-headers": "Content-Type",
+  "access-control-allow-headers": "Content-Type, Authorization",
 };
 
-const memoryApps: AppRecord[] = [];
+function extractStoragePath(downloadUrl: string): string | null {
+  if (!downloadUrl) return null;
+  const marker = `/storage/v1/object/public/${BUCKET}/`;
+  const idx = downloadUrl.indexOf(marker);
+  if (idx === -1) return null;
+  const rawPath = downloadUrl.slice(idx + marker.length).split("?")[0];
+  return rawPath ? decodeURIComponent(rawPath) : null;
+}
 
 function mapRow(row: Record<string, unknown>): AppRecord {
   return {
@@ -72,10 +80,11 @@ export const Route = createFileRoute("/api/apps")({
             JSON.stringify({ apps: rows.map(mapRow) }),
             { status: 200, headers: CORS_HEADERS },
           );
-        } catch {
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "Database query failed";
           return new Response(
-            JSON.stringify({ apps: memoryApps }),
-            { status: 200, headers: CORS_HEADERS },
+            JSON.stringify({ error: message, apps: [] }),
+            { status: 500, headers: CORS_HEADERS },
           );
         }
       },
@@ -156,10 +165,12 @@ export const Route = createFileRoute("/api/apps")({
               whats_new = EXCLUDED.whats_new,
               tags = EXCLUDED.tags
           `;
-        } catch {
-          const existingIdx = memoryApps.findIndex((a) => a.id === entry.id);
-          if (existingIdx >= 0) memoryApps[existingIdx] = entry;
-          else memoryApps.unshift(entry);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "Could not save app";
+          return new Response(
+            JSON.stringify({ error: message }),
+            { status: 500, headers: CORS_HEADERS },
+          );
         }
 
         return new Response(
@@ -185,13 +196,25 @@ export const Route = createFileRoute("/api/apps")({
             headers: CORS_HEADERS,
           });
         }
+
         try {
           const sql = await getSql();
+          const existing = await sql<Record<string, unknown>>`
+            SELECT download_url FROM kem_apps WHERE id = ${id}
+          `;
+          const storagePath = extractStoragePath(String(existing[0]?.download_url ?? ""));
+          if (storagePath) {
+            await removeObject(storagePath).catch(() => undefined);
+          }
           await sql`DELETE FROM kem_apps WHERE id = ${id}`;
-        } catch {
-          const idx = memoryApps.findIndex((a) => a.id === id);
-          if (idx >= 0) memoryApps.splice(idx, 1);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "Could not delete app";
+          return new Response(
+            JSON.stringify({ error: message }),
+            { status: 500, headers: CORS_HEADERS },
+          );
         }
+
         return new Response(JSON.stringify({ ok: true, id }), {
           status: 200,
           headers: CORS_HEADERS,

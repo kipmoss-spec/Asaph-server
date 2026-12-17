@@ -249,7 +249,8 @@ function Files() {
     setError(null);
     try {
       const res = await fetch("/api/apps");
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(typeof data?.error === "string" ? data.error : `Failed (${res.status})`);
       const list = Array.isArray(data?.apps) ? data.apps : [];
       setApps(
         list.map((a: Record<string, unknown>) => ({
@@ -426,7 +427,7 @@ function Files() {
           type="button"
           disabled={busy}
           onClick={() => void publish()}
-          className="press inline-flex h-11 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-white disabled:opacity-60"
+          className="press inline-flex h-11 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-60"
         >
           <Upload className="size-4" />
           {busy ? "Publishing…" : "Publish"}
