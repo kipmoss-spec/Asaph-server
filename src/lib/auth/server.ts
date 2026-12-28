@@ -213,6 +213,11 @@ export const auth = betterAuth({
       cookieCache: { enabled: true, maxAge: 300 },
     },
 
+  // Prevent overly aggressive lockouts on personal server / mobile CGNAT IPs
+  rateLimit: {
+    enabled: false,
+  },
+
   // Local email/password — toggled only via `./email-password` (not a plugin).
   ...(emailAndPasswordEnabled ? { emailAndPassword: { enabled: true } } : {}),
 
