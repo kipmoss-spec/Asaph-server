@@ -243,6 +243,8 @@ function Files() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const screenshotInputRef = useRef<HTMLInputElement | null>(null);
+  const [screenshots, setScreenshots] = useState<File[]>([]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
