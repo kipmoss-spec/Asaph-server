@@ -580,7 +580,7 @@ function Notes() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            className="press h-10 rounded-sm bg-accent px-4 text-sm font-medium text-accent-fg"
+            className="press h-10 rounded-sm bg-accent px-4 text-sm font-medium text-accent-fg text-slate-950"
             onClick={() => {
               void saveNote(draft.title, draft.body, draft.id);
               setDraft({ title: "", body: "" });
