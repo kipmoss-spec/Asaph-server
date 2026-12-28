@@ -137,7 +137,7 @@ function Login() {
             </p>
           </>
         ) : (
-          <p className="text-sm text-muted">Sign-in is disabled.</p>
+          <Navigate to="/" />
         )}
       </div>
     </main>
