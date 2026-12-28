@@ -325,6 +325,37 @@ function Files() {
       const sizeLabel = formatBytes(file.size);
 
       setProgress("Saving catalog entry…");
+      const screenshotUrls: string[] = [];
+      for (let i = 0; i < screenshots.length; i += 1) {
+        const shot = screenshots[i];
+        setProgress(`Uploading screenshot ${i + 1} of ${screenshots.length}…`);
+        const shotSlotRes = await fetch("/api/upload-url", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            filename: shot.name,
+            folder: "screenshots",
+          }),
+        });
+        const shotSlot = await shotSlotRes.json();
+        if (!shotSlotRes.ok || !shotSlot.signedUrl) {
+          throw new Error(shotSlot.error || "Could not get screenshot upload URL");
+        }
+        const shotPutRes = await fetch(shotSlot.signedUrl, {
+          method: "PUT",
+          headers: {
+            "content-type": shot.type || "application/octet-stream",
+          },
+          body: shot,
+        });
+        if (!shotPutRes.ok) {
+          throw new Error(`Screenshot upload failed (${shotPutRes.status})`);
+        }
+        if (shotSlot.publicUrl) {
+          screenshotUrls.push(String(shotSlot.publicUrl));
+        }
+      }
+
       const entry = {
         name: name.trim(),
         version: version.trim() || "1.0.0",
@@ -334,6 +365,7 @@ function Files() {
         size: sizeLabel,
         downloadUrl: publicUrl,
         apkName: file.name,
+        screenshots: screenshotUrls,
         developer: DEVELOPER_NAME,
         category: "Utilities",
         price: "Free",
@@ -354,6 +386,8 @@ function Files() {
       setWhatsNew("");
       setFile(null);
       if (inputRef.current) inputRef.current.value = "";
+      setScreenshots([]);
+      if (screenshotInputRef.current) screenshotInputRef.current.value = "";
       setProgress(null);
       await refresh();
     } catch (err) {
@@ -417,6 +451,36 @@ function Files() {
             <span className="text-xs text-muted">
               {file.name} · {formatBytes(file.size)}
             </span>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              ref={screenshotInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="text-sm text-muted file:mr-3 file:rounded-sm file:border-0 file:bg-subtle file:px-3 file:py-2 file:text-sm file:font-medium file:text-fg"
+              onChange={(e) => setScreenshots(Array.from(e.target.files ?? []))}
+            />
+            {screenshots.length > 0 && (
+              <button
+                type="button"
+                className="text-xs text-muted underline"
+                onClick={() => {
+                  setScreenshots([]);
+                  if (screenshotInputRef.current) screenshotInputRef.current.value = "";
+                }}
+              >
+                Clear ({screenshots.length})
+              </button>
+            )}
+          </div>
+          {screenshots.length > 0 && (
+            <p className="text-xs text-muted">
+              Optional screenshots: {screenshots.map((s) => s.name).join(", ")}
+            </p>
           )}
         </div>
 

@@ -15,7 +15,7 @@ export const Route = createFileRoute("/api/upload-url")({
       OPTIONS: () => new Response(null, { status: 200, headers: CORS }),
       POST: async ({ request }) => {
         try {
-          const body = (await request.json()) as { filename?: string };
+          const body = (await request.json()) as { filename?: string; folder?: string };
           const rawName = String(body.filename || "file.bin").trim();
           if (!rawName) {
             return new Response(JSON.stringify({ error: "filename required" }), {
@@ -27,7 +27,8 @@ export const Route = createFileRoute("/api/upload-url")({
             .replace(/[^a-zA-Z0-9._-]+/g, "-")
             .replace(/-+/g, "-")
             .slice(0, 120);
-          const path = `apks/${Date.now()}-${safe}`;
+          const folder = body.folder === "screenshots" ? "screenshots" : "apks";
+          const path = `${folder}/${Date.now()}-${safe}`;
           const signed = await createSignedUpload(path);
           return new Response(
             JSON.stringify({
