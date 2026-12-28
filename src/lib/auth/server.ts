@@ -208,7 +208,7 @@ export const auth = betterAuth({
   // window and reduces auth flicker. See the `auth` skill for the full
   // flicker-prevention guidance (gate on `isPending`; SSR the session).
   session: {
-      expiresIn: 60 * 60 * 24 * 365 * 10,
+      expiresIn: 60 * 60 * 24 * 365,
       updateAge: 60 * 60 * 24,
       cookieCache: { enabled: true, maxAge: 300 },
     },
